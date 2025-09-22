@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cadastro de Passageiro - App de Carona Solidária</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f4;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+            max-width: 400px;
+            width: 100%;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        form {
+            display: flex;
+            flex-direction: column;
+        }
+        label {
+            margin-bottom: 5px;
+            color: #555;
+        }
+        input[type="text"],
+        input[type="email"],
+        input[type="file"] {
+            padding: 10px;
+            margin-bottom: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        input.error {
+            border-color: #e74c3c;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        .error-message {
+            margin-top: 5px;
+            text-align: center;
+            color: #e74c3c;
+            font-size: 14px;
+        }
+        .hidden {
+            display: none;
+        }
+        #homeScreen {
+            display: none;
+            text-align: center;
+        }
+        #homeScreen h2 {
+            color: #333;
+        }
+        #profilePicturePreview {
+            max-width: 100px;
+            max-height: 100px;
+            margin: 10px auto;
+            display: block;
+        }
+
+        .button {
+        display: inline-block;
+        background-color: #4CAF50;
+        color: white;
+        padding: 10px 20px;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 16px;
+        text-decoration: none;
+        text-align: center;
+        transition: background-color 0.3s;
+    }
+    .button:hover {
+        background-color: #45a049;
+    }
+    </style>
+</head>
+<body>
+    <div class="container" id="registrationContainer">
+        <h1>Cadastro de Passageiro</h1>
+        <form id="registrationForm">
+            <label for="name">Nome Completo:</label>
+            <input type="text" id="name" required minlength="3">
+
+            <label for="email">Email Universitário:</label>
+            <input type="email" id="email" required>
+            <p id="emailError" class="error-message hidden">Por favor, insira um email universitário válido (exemplo: @teste.edu.br).</p>
+
+            <label for="profilePicture">Foto de Perfil:</label>
+            <input type="file" id="profilePicture" accept="image/*" required>
+            <img id="profilePicturePreview" class="hidden" alt="Prévia da foto de perfil">
+
+            <button type="submit">Cadastrar</button>
+        </form>
+    </div>
+    <div class="container" id="homeScreen">
+        <h2>Bem-vindo ao App de Carona Solidária!</h2>
+        <p>Você está pronto para solicitar sua primeira carona!</p>
+        <a href="LocalizacaoPassageiro.html" class="button">Buscar corrida</a>
+    </div>
+
+    <script>
+        const form = document.getElementById('registrationForm');
+        const emailInput = document.getElementById('email');
+        const profilePictureInput = document.getElementById('profilePicture');
+        const emailError = document.getElementById('emailError');
+        const registrationContainer = document.getElementById('registrationContainer');
+        const homeScreen = document.getElementById('homeScreen');
+        const profilePicturePreview = document.getElementById('profilePicturePreview');
+
+        // Função para validar o email universitário
+        function validateEmail(email) {
+            const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.edu\.br$/;
+            return emailRegex.test(email);
+        }
+
+        // Pré-visualização da foto de perfil
+        profilePictureInput.addEventListener('change', function(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    profilePicturePreview.src = e.target.result;
+                    profilePicturePreview.classList.remove('hidden');
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // Validação do email ao digitar
+        emailInput.addEventListener('input', function() {
+            if (validateEmail(emailInput.value)) {
+                emailInput.classList.remove('error');
+                emailError.classList.add('hidden');
+            }
+        });
+
+        form.addEventListener('submit', function(event) {
+            event.preventDefault();
+
+            let isValid = true;
+
+            // Validação do email
+            if (!validateEmail(emailInput.value)) {
+                emailInput.classList.add('error');
+                emailError.classList.remove('hidden');
+                isValid = false;
+            } else {
+                emailInput.classList.remove('error');
+                emailError.classList.add('hidden');
+            }
+
+            // Validação da foto de perfil
+            if (!profilePictureInput.files.length) {
+                profilePictureInput.classList.add('error');
+                isValid = false;
+            } else {
+                profilePictureInput.classList.remove('error');
+            }
+
+            if (isValid) {
+                const formData = {
+                    name: document.getElementById('name').value,
+                    email: emailInput.value,
+                    profilePicture: profilePictureInput.files[0] ? profilePictureInput.files[0].name : null
+                };
+
+                console.log('Dados enviados para verificação:', formData);
+
+                // Simula o processo de cadastro e redireciona para a tela inicial
+                registrationContainer.style.display = 'none';
+                homeScreen.style.display = 'block';
+                form.reset();
+                profilePicturePreview.classList.add('hidden');
+            }
+        });
+    </script>
+</body>
+</html>

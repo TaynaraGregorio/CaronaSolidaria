@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Solicitar Carona com Geolocalização - App de Carona Solidária</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f4;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+            max-width: 400px;
+            width: 100%;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        form {
+            display: flex;
+            flex-direction: column;
+        }
+        label {
+            margin-bottom: 5px;
+            color: #555;
+        }
+        input[type="text"],
+        input[type="number"] {
+            padding: 10px;
+            margin-bottom: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        input.error {
+            border-color: #e74c3c;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-bottom: 10px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        #distanceMessage {
+            margin-top: 15px;
+            text-align: center;
+            color: #333;
+            font-weight: bold;
+        }
+        .error-message {
+            color: #e74c3c;
+            text-align: center;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+        .address-display {
+            margin-top: 10px;
+            padding: 10px;
+            background-color: #e8f5e8;
+            border-radius: 4px;
+            border-left: 4px solid #4CAF50;
+        }
+        .loading {
+            text-align: center;
+            color: #777;
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Solicitar Carona</h1>
+        <form id="rideRequestForm">
+            <label for="startCEP">CEP (Ponto de Partida):</label>
+            <input type="text" id="startCEP" placeholder="Ex: 12345-678" pattern="\d{5}-\d{3}" title="Formato: XXXXX-XXX">
+            <label for="startAddressInput">Localização Atual (Ponto de Partida):</label>
+            <input type="text" id="startAddressInput" placeholder="Busque por endereço (ex: São Paulo, Rio)" required>
+            <button type="button" id="getGPS">Usar GPS para Localização Atual</button>
+            <label for="startNumber">Número:</label>
+            <input type="text" id="startNumber" placeholder="Ex: 123">
+            <label for="startComplement">Complemento:</label>
+            <input type="text" id="startComplement" placeholder="Ex: Apto 101">
+            <input type="hidden" id="startLat">
+            <input type="hidden" id="startLng">
+
+            <div id="startAddress" class="address-display hidden">
+                <strong>Endereço de Partida:</strong> <span id="startAddrText"></span>
+            </div>
+
+            <label for="destCEP">CEP (Destino):</label>
+            <input type="text" id="destCEP" placeholder="Ex: 12345-678" pattern="\d{5}-\d{3}" title="Formato: XXXXX-XXX">
+            <label for="destinationAddress">Destino:</label>
+            <input type="text" id="destinationAddress" placeholder="Busque por endereço (ex: São Paulo, Rio)" required>
+            <label for="destNumber">Número:</label>
+            <input type="text" id="destNumber" placeholder="Ex: 456">
+            <label for="destComplement">Complemento:</label>
+            <input type="text" id="destComplement" placeholder="Ex: Sala 202">
+            <input type="hidden" id="destLat">
+            <input type="hidden" id="destLng">
+
+            <div id="destAddress" class="address-display hidden">
+                <strong>Endereço de Destino:</strong> <span id="destAddrText"></span>
+            </div>
+
+            <p class="error-message">Nota: Em produção, integre com API de mapas (ex: Google Places) para busca de endereço.</p>
+
+            <button type="submit">Calcular Distância e Solicitar Carona</button>
+        </form>
+        <p id="distanceMessage" class="hidden">Distância estimada: <span id="distance"></span> km</p>
+        <div id="loading" class="loading hidden">Carregando endereço...</div>
+    </div>
+
+    <script>
+        const form = document.getElementById('rideRequestForm');
+        const getGPSButton = document.getElementById('getGPS');
+        const startCEPInput = document.getElementById('startCEP');
+        const startAddressInput = document.getElementById('startAddressInput');
+        const startNumberInput = document.getElementById('startNumber');
+        const startComplementInput = document.getElementById('startComplement');
+        const startLatInput = document.getElementById('startLat');
+        const startLngInput = document.getElementById('startLng');
+        const destCEPInput = document.getElementById('destCEP');
+        const destinationAddress = document.getElementById('destinationAddress');
+        const destNumberInput = document.getElementById('destNumber');
+        const destComplementInput = document.getElementById('destComplement');
+        const destLatInput = document.getElementById('destLat');
+        const destLngInput = document.getElementById('destLng');
+        const startAddress = document.getElementById('startAddress');
+        const startAddrText = document.getElementById('startAddrText');
+        const destAddress = document.getElementById('destAddress');
+        const destAddrText = document.getElementById('destAddrText');
+        const distanceMessage = document.getElementById('distanceMessage');
+        const distanceSpan = document.getElementById('distance');
+        const loading = document.getElementById('loading');
+
+        // Configuração para APIs
+        const VIACEP_BASE_URL = 'https://viacep.com.br/ws/';
+        const NOMINATIM_REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
+        const NOMINATIM_SEARCH_URL = 'https://nominatim.openstreetmap.org/search';
+        const USER_AGENT = 'CaronaSolidariaApp/1.0 (seu-email@example.com)'; // Substitua pelo seu email
+
+        // Função para capturar localização via GPS
+        getGPSButton.addEventListener('click', function() {
+            if (navigator.geolocation) {
+                loading.classList.remove('hidden');
+                navigator.geolocation.getCurrentPosition(function(position) {
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    startLatInput.value = lat.toFixed(6);
+                    startLngInput.value = lng.toFixed(6);
+                    reverseGeocode(lat, lng, 'start');
+                }, function(error) {
+                    loading.classList.add('hidden');
+                    let errorMessage = '';
+                    switch (error.code) {
+                        case error.PERMISSION_DENIED:
+                            errorMessage = 'Permissão de geolocalização negada. Por favor, permita o acesso ou insira o endereço manualmente.';
+                            break;
+                        case error.POSITION_UNAVAILABLE:
+                            errorMessage = 'Localização indisponível. Verifique sua conexão ou insira manualmente.';
+                            break;
+                        case error.TIMEOUT:
+                            errorMessage = 'Tempo esgotado para obter localização. Tente novamente.';
+                            break;
+                        default:
+                            errorMessage = 'Erro ao capturar localização: ' + error.message;
+                    }
+                    alert(errorMessage);
+                }, {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0
+                });
+            } else {
+                alert('Geolocalização não é suportada pelo seu navegador.');
+            }
+        });
+
+        // Função para buscar endereço por CEP usando ViaCEP
+        async function fetchAddressByCEP(cep, type) {
+            const cleanCEP = cep.replace(/\D/g, ''); // Remove não dígitos
+            if (cleanCEP.length !== 8) {
+                if (type === 'start') {
+                    startLatInput.value = '';
+                    startLngInput.value = '';
+                    startAddress.classList.add('hidden');
+                } else {
+                    destLatInput.value = '';
+                    destLngInput.value = '';
+                    destAddress.classList.add('hidden');
+                }
+                return;
+            }
+
+            loading.classList.remove('hidden');
+            const url = `${VIACEP_BASE_URL}${cleanCEP}/json/`;
+
+            try {
+                const response = await fetch(url);
+                const data = await response.json();
+
+                if (data.erro) {
+                    if (type === 'start') {
+                        startLatInput.value = '';
+                        startLngInput.value = '';
+                        startAddress.classList.add('hidden');
+                    } else {
+                        destLatInput.value = '';
+                        destLngInput.value = '';
+                        destAddress.classList.add('hidden');
+                    }
+                    return;
+                }
+
+                const address = `${data.logradouro}, ${data.localidade}, ${data.uf}`;
+                const addressInput = type === 'start' ? startAddressInput : destinationAddress;
+                const numberInput = type === 'start' ? startNumberInput : destNumberInput;
+                const complementInput = type === 'start' ? startComplementInput : destComplementInput;
+
+                addressInput.value = address;
+                forwardGeocode(address, numberInput.value, complementInput.value, type);
+            } catch (error) {
+                console.error('Erro ao buscar CEP:', error);
+                if (type === 'start') {
+                    startLatInput.value = '';
+                    startLngInput.value = '';
+                    startAddress.classList.add('hidden');
+                } else {
+                    destLatInput.value = '';
+                    destLngInput.value = '';
+                    destAddress.classList.add('hidden');
+                }
+            } finally {
+                loading.classList.add('hidden');
+            }
+        }
+
+        // Função para reverse geocoding (converter lat/lng em endereço)
+        async function reverseGeocode(lat, lng, type) {
+            loading.classList.remove('hidden');
+            const url = `${NOMINATIM_REVERSE_URL}?format=json&lat=${lat}&lon=${lng}&addressdetails=1&accept-language=pt-BR`;
+
+            try {
+                const response = await fetch(url, {
+                    headers: {
+                        'User-Agent': USER_AGENT
+                    }
+                });
+                const data = await response.json();
+
+                if (data && data.address) {
+                    let street = data.address.road || 'Rua não identificada';
+                    let number = type === 'start' ? startNumberInput.value : destNumberInput.value;
+                    let complement = type === 'start' ? startComplementInput.value : destComplementInput.value;
+                    let city = data.address.city || data.address.town || data.address.municipality || 'Cidade não identificada';
+                    const fullAddress = `${street}${number ? `, ${number}` : ''}${complement ? `, ${complement}` : ''} - ${city}`;
+
+                    const textElement = type === 'start' ? startAddrText : destAddrText;
+                    const displayElement = type === 'start' ? startAddress : destAddress;
+
+                    textElement.textContent = fullAddress;
+                    displayElement.classList.remove('hidden');
+
+                    if (type === 'start') {
+                        startAddressInput.value = `${street}, ${city}`;
+                        startCEPInput.value = data.address.postcode || '';
+                    }
+                } else {
+                    if (type === 'start') {
+                        startLatInput.value = '';
+                        startLngInput.value = '';
+                        startAddress.classList.add('hidden');
+                    } else {
+                        destLatInput.value = '';
+                        destLngInput.value = '';
+                        destAddress.classList.add('hidden');
+                    }
+                }
+            } catch (error) {
+                console.error('Erro na geocodificação reversa:', error);
+                if (type === 'start') {
+                    startLatInput.value = '';
+                    startLngInput.value = '';
+                    startAddress.classList.add('hidden');
+                } else {
+                    destLatInput.value = '';
+                    destLngInput.value = '';
+                    destAddress.classList.add('hidden');
+                }
+            } finally {
+                loading.classList.add('hidden');
+            }
+        }
+
+        // Função para forward geocoding (converter endereço em lat/lng)
+        async function forwardGeocode(address, number, complement, type) {
+            loading.classList.remove('hidden');
+            const query = `${address}${number ? `, ${number}` : ''}${complement ? `, ${complement}` : ''}`;
+            const url = `${NOMINATIM_SEARCH_URL}?q=${encodeURIComponent(query)}&format=json&addressdetails=1&limit=1&accept-language=pt-BR`;
+
+            try {
+                const response = await fetch(url, {
+                    headers: {
+                        'User-Agent': USER_AGENT
+                    }
+                });
+                const data = await response.json();
+
+                if (data && data.length > 0) {
+                    const lat = parseFloat(data[0].lat);
+                    const lng = parseFloat(data[0].lon);
+                    const latInput = type === 'start' ? startLatInput : destLatInput;
+                    const lngInput = type === 'start' ? startLngInput : destLngInput;
+                    const textElement = type === 'start' ? startAddrText : destAddrText;
+                    const displayElement = type === 'start' ? startAddress : destAddress;
+                    const cepInput = type === 'start' ? startCEPInput : destCEPInput;
+
+                    latInput.value = lat.toFixed(6);
+                    lngInput.value = lng.toFixed(6);
+
+                    let street = data[0].address.road || 'Rua não identificada';
+                    let city = data[0].address.city || data[0].address.town || data[0].address.municipality || 'Cidade não identificada';
+                    const fullAddress = `${street}${number ? `, ${number}` : ''}${complement ? `, ${complement}` : ''} - ${city}`;
+
+                    textElement.textContent = fullAddress;
+                    displayElement.classList.remove('hidden');
+                    cepInput.value = data[0].address.postcode || '';
+                } else {
+                    if (type === 'start') {
+                        startLatInput.value = '';
+                        startLngInput.value = '';
+                        startAddress.classList.add('hidden');
+                    } else {
+                        destLatInput.value = '';
+                        destLngInput.value = '';
+                        destAddress.classList.add('hidden');
+                    }
+                }
+            } catch (error) {
+                console.error('Erro na geocodificação:', error);
+                if (type === 'start') {
+                    startLatInput.value = '';
+                    startLngInput.value = '';
+                    startAddress.classList.add('hidden');
+                } else {
+                    destLatInput.value = '';
+                    destLngInput.value = '';
+                    destAddress.classList.add('hidden');
+                }
+            } finally {
+                loading.classList.add('hidden');
+            }
+        }
+
+        // Event listeners para os campos de CEP
+        startCEPInput.addEventListener('input', function() {
+            const cep = this.value;
+            if (cep.match(/^\d{5}-\d{3}$/)) {
+                fetchAddressByCEP(cep, 'start');
+            } else {
+                startLatInput.value = '';
+                startLngInput.value = '';
+                startAddress.classList.add('hidden');
+            }
+        });
+
+        destCEPInput.addEventListener('input', function() {
+            const cep = this.value;
+            if (cep.match(/^\d{5}-\d{3}$/)) {
+                fetchAddressByCEP(cep, 'dest');
+            } else {
+                destLatInput.value = '';
+                destLngInput.value = '';
+                destAddress.classList.add('hidden');
+            }
+        });
+
+        // Atualizar endereço ao editar endereço de partida
+        startAddressInput.addEventListener('input', function() {
+            const address = this.value;
+            const number = startNumberInput.value;
+            const complement = startComplementInput.value;
+            if (address) {
+                forwardGeocode(address, number, complement, 'start');
+            } else {
+                startLatInput.value = '';
+                startLngInput.value = '';
+                startAddress.classList.add('hidden');
+            }
+        });
+
+        // Atualizar endereço ao editar número ou complemento de partida
+        startNumberInput.addEventListener('input', function() {
+            if (startAddressInput.value) {
+                forwardGeocode(startAddressInput.value, this.value, startComplementInput.value, 'start');
+            }
+        });
+
+        startComplementInput.addEventListener('input', function() {
+            if (startAddressInput.value) {
+                forwardGeocode(startAddressInput.value, startNumberInput.value, this.value, 'start');
+            }
+        });
+
+        // Atualizar endereço ao editar endereço de destino
+        destinationAddress.addEventListener('input', function() {
+            const address = this.value;
+            const number = destNumberInput.value;
+            const complement = destComplementInput.value;
+            if (address) {
+                forwardGeocode(address, number, complement, 'dest');
+            } else {
+                destLatInput.value = '';
+                destLngInput.value = '';
+                destAddress.classList.add('hidden');
+            }
+        });
+
+        // Atualizar endereço ao editar número ou complemento de destino
+        destNumberInput.addEventListener('input', function() {
+            if (destinationAddress.value) {
+                forwardGeocode(destinationAddress.value, this.value, destComplementInput.value, 'dest');
+            }
+        });
+
+        destComplementInput.addEventListener('input', function() {
+            if (destinationAddress.value) {
+                forwardGeocode(destinationAddress.value, destNumberInput.value, this.value, 'dest');
+            }
+        });
+
+        // Função Haversine para calcular distância
+        function calculateDistance(lat1, lon1, lat2, lon2) {
+            const R = 6371; // Raio da Terra em km
+            const dLat = deg2rad(lat2 - lat1);
+            const dLon = deg2rad(lon2 - lon1);
+            const a = 
+                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) * 
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return R * c; // Distância em km
+        }
+
+        function deg2rad(deg) {
+            return deg * (Math.PI / 180);
+        }
+
+        // Envio do formulário
+        form.addEventListener('submit', function(event) {
+            event.preventDefault();
+
+            const startLat = parseFloat(startLatInput.value);
+            const startLng = parseFloat(startLngInput.value);
+            const destLat = parseFloat(destLatInput.value);
+            const destLng = parseFloat(destLngInput.value);
+
+            if (isNaN(startLat) || isNaN(startLng) || isNaN(destLat) || isNaN(destLng)) {
+                alert('Por favor, insira endereços válidos para o ponto de partida e destino.');
+                return;
+            }
+
+            const distance = calculateDistance(startLat, startLng, destLat, destLng).toFixed(2);
+            distanceSpan.textContent = distance;
+            distanceMessage.classList.remove('hidden');
+
+            console.log('Solicitação de carona enviada com distância:', distance, 'km');
+            alert(`Carona solicitada com sucesso! Distância estimada: ${distance} km`);
+        });
+    </script>
+</body>
+</html>
